@@ -18,3 +18,20 @@ h1,h2,h3,p{margin-top:0}h1,h2,h3,.brand{font-family:'Space Grotesk',sans-serif}h
 footer{text-align:center;color:#77747d;font-size:11px;padding:18px 0 28px;border-top:1px solid #302e34}.center{min-height:100vh;display:grid;place-content:center;justify-items:center;color:#bbb}.spinner{width:28px;height:28px;border:3px solid #444;border-top-color:#d7ad5c;border-radius:50%;animation:spin .8s linear infinite;margin-bottom:12px}@keyframes spin{to{transform:rotate(360deg)}}code{color:#e8c579}
 @media(max-width:760px){.admin-form-grid{grid-template-columns:1fr 1fr}.admin-form-grid button{min-height:44px}}
 @media(max-width:650px){.app-shell{padding:0 14px}.stat-grid{grid-template-columns:1fr}.wallet-grid{grid-template-columns:1fr 1fr}.welcome-row{align-items:flex-start;gap:12px}.welcome-row h1{font-size:23px}.tabs{overflow:auto}.tabs button{white-space:nowrap}.bet-row,.inline-form,.admin-form-grid{grid-template-columns:1fr}.reward-panel{align-items:flex-start;flex-direction:column}.auth-card{padding:26px 20px}.topbar{align-items:flex-start;padding:14px 0;flex-direction:column}.top-actions{justify-content:flex-start}.coin-pill{font-size:11px;padding:7px 9px}}
+
+/* Multi-reward odds and revealed round layout */
+.odds-panel{margin-top:22px;padding:16px;border:1px solid #4a4030;border-radius:14px;background:#171619}
+.odds-panel h3,.last-result h3{margin:0 0 12px;color:#e8c579}
+.odds-grid{display:grid;grid-template-columns:1fr auto;gap:9px 16px;align-items:center;font-size:13px}
+.odds-grid strong{color:#e8c579;text-align:right}
+.last-result{margin-top:18px}
+.result-board{margin:16px auto;max-width:440px}
+.result-cell{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:4px;cursor:default;min-height:78px}
+.result-cell span{font-size:12px;color:#ddd}
+.result-cell small{font-size:11px;font-weight:700}
+.reward-small{background:#263b35!important;border-color:#527d69!important;color:#c7f0d9}
+.reward-medium{background:#34304a!important;border-color:#8174b7!important;color:#ded5ff}
+.reward-big{background:#59401e!important;border-color:#d5a64d!important;color:#ffe2a0}
+.reward-loss{background:#302a2d!important;border-color:#59464d!important;color:#d8c8ce}
+.result-cell.result-selected{outline:3px solid #f4d17d;outline-offset:2px;transform:scale(1.03)}
+@media(max-width:500px){.result-cell{min-height:64px}.result-cell small{font-size:9px}.odds-grid{font-size:11px}}

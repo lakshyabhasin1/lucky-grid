@@ -31,6 +31,7 @@ function App() {
   const [startingCoins, setStartingCoins] = useState("1000");
   const [selectedPlayerId, setSelectedPlayerId] = useState("");
   const [selectedPlayerBets, setSelectedPlayerBets] = useState([]);
+  const [lastResult, setLastResult] = useState(null);
 
   useEffect(() => {
     if (!supabase) return;
@@ -47,8 +48,8 @@ function App() {
   }, [session]);
 
   async function bootstrapPlayer() {
-    const { data, error } = await supabase.rpc("claim_daily_reward");
-    if (!error && Number(data) > 0) setNotice("Your separate 100-coin daily reward has been credited.");
+    const { error } = await supabase.rpc("claim_daily_reward");
+    if (error) setNotice(error.message);
     await loadPlayerData();
   }
 
@@ -91,17 +92,24 @@ function App() {
   async function play() {
     const amount = Number(stake);
     if (!Number.isSafeInteger(amount) || amount < 1) { setNotice("Enter a whole-number bet greater than zero."); return; }
-    if (walletChoice === "daily" && !profile.daily_unlocked) { setNotice("Place one completed bet of 300 or more from your main balance to unlock daily coins."); return; }
+    if (walletChoice === "daily" && Number(profile.daily_balance) <= 0) { setNotice("Your daily wallet is empty. Complete a main-wallet bet of at least 300 coins to earn today’s 100-coin reward."); return; }
     const available = walletChoice === "main" ? Number(profile.balance) : Number(profile.daily_balance);
     if (amount > available) { setNotice(`Insufficient ${walletChoice === "main" ? "main" : "daily reward"} balance.`); return; }
     setBusy(true); setNotice("");
     try {
-      const { data, error } = await supabase.rpc("play_lucky_grid", { p_selected_box: chosen, p_stake: amount, p_wallet_type: walletChoice });
+      const { data, error } = await supabase.rpc("play_lucky_grid_v2", { p_selected_box: chosen, p_stake: amount, p_wallet_type: walletChoice });
       if (error) throw error;
       const result = Array.isArray(data) ? data[0] : data;
-      setNotice(result.won
-        ? `You won! Winning box: ${result.winning_box}. Net gain: ${money(result.net_change)} ${walletChoice} coins.`
-        : `Not this time. Winning box: ${result.winning_box}. You lost ${money(amount)} ${walletChoice} coins.`);
+      setLastResult({ ...result, selected_box: chosen, stake: amount, wallet_type: walletChoice });
+      const rewardNames = { small: "Small win", medium: "Medium win", big: "Big win", loss: "Loss" };
+      const rewardText = rewardNames[result.reward_type] || result.reward_type;
+      const changeText = Number(result.net_change) >= 0
+        ? `Net gain: ${money(result.net_change)} coins.`
+        : `Net loss: ${money(Math.abs(Number(result.net_change)))} coins.`;
+      const dailyText = Number(result.daily_reward_earned) > 0
+        ? " You also earned 100 daily coins for qualifying with this main-wallet bet."
+        : "";
+      setNotice(`${rewardText}! Total payout: ${money(result.payout_amount)} coins. ${changeText}${dailyText}`);
       await loadPlayerData();
     } catch (e) { setNotice(errorText(e)); }
     finally { setBusy(false); }
@@ -206,27 +214,42 @@ function App() {
       {tab==="play" && <>
         <div className="wallet-grid">
           <div className="wallet-card main-wallet"><span>Main balance</span><strong>{money(profile.balance)}</strong><small>Starting and admin coins</small></div>
-          <div className="wallet-card daily-wallet"><span>Daily reward balance</span><strong>{money(profile.daily_balance)}</strong><small>100 coins credited daily</small></div>
+          <div className="wallet-card daily-wallet"><span>Daily reward balance</span><strong>{money(profile.daily_balance)}</strong><small>Earn 100 after a qualifying bet each day</small></div>
         </div>
-        <div className="stat-grid"><Stat label="Games recorded" value={history.length} icon={<History/>}/><Stat label="Wins / losses" value={`${wins} / ${losses}`} icon={<User/>}/><Stat label="Daily coins unlocked" value={profile.daily_unlocked ? "Yes" : "Not yet"} icon={<Gift/>}/></div>
+        <div className="stat-grid"><Stat label="Games recorded" value={history.length} icon={<History/>}/><Stat label="Wins / losses" value={`${wins} / ${losses}`} icon={<User/>}/><Stat label="Daily wallet" value={Number(profile.daily_balance) > 0 ? "Available" : "Empty"} icon={<Gift/>}/></div>
         <section className="panel game-panel">
           <div className="panel-heading"><div><p className="eyebrow">PICK ONE SQUARE</p><h2>Lucky Grid</h2></div><span className="tag">3 × 3</span></div>
           <div className="grid-board">{Array.from({length:9},(_,i)=><button key={i} className={`grid-cell ${chosen===i+1?"selected":""}`} onClick={()=>setChosen(i+1)} aria-label={`Choose box ${i+1}`}>{chosen===i+1?"✓":i+1}</button>)}</div>
-          {!profile.daily_unlocked && <p className="unlock-note">To unlock daily coins, complete one single bet of 300 or more using your main balance. The bet counts whether you win or lose.</p>}
+          {Number(profile.daily_balance) <= 0 && <p className="unlock-note">Complete at least one bet of 300 or more using your main balance today to earn 100 daily coins. The bet counts whether you win or lose. You can qualify once each day, up to 700 coins per Monday–Sunday week.</p>}
           <div className="wallet-choice"><span>Choose wallet for this bet</span><div className="wallet-choice-buttons">
             <button className={walletChoice==="main"?"selected-wallet":""} onClick={()=>setWalletChoice("main")}>Main · {money(profile.balance)}</button>
-            <button className={walletChoice==="daily"?"selected-wallet":""} disabled={!profile.daily_unlocked} onClick={()=>setWalletChoice("daily")}>Daily · {money(profile.daily_balance)}{!profile.daily_unlocked?" (locked)":""}</button>
+            <button className={walletChoice==="daily"?"selected-wallet":""} disabled={Number(profile.daily_balance) <= 0} onClick={()=>setWalletChoice("daily")}>Daily · {money(profile.daily_balance)}{Number(profile.daily_balance) <= 0?" (empty)":""}</button>
           </div></div>
           <div className="bet-row"><label>Bet amount<input type="number" min="1" step="1" value={stake} onChange={e=>setStake(e.target.value)}/></label>
             <button className="primary play-button" onClick={play} disabled={busy || Number(stake)>(walletChoice==="main"?Number(profile.balance):Number(profile.daily_balance))}>{busy?"Processing…":"Play round"}</button></div>
-          <p className="tiny">One of nine squares wins. A winning round returns 5× the stake, including the original stake. Virtual coins only.</p>
+          <div className="odds-panel">
+            <h3>Reward odds and payouts</h3>
+            <div className="odds-grid">
+              <span>Small win · 2 boxes · 22.22%</span><strong>1.1×</strong>
+              <span>Medium win · 1 box · 11.11%</span><strong>1.5×</strong>
+              <span>Big win · 1 box · 11.11%</span><strong>3.05×</strong>
+              <span>Loss · 5 boxes · 55.56%</span><strong>0×</strong>
+            </div>
+            <p className="tiny">Multipliers show total payout, including the stake. Theoretical long-run RTP is 75%; actual results vary. Fractional coin payouts are rounded down.</p>
+          </div>
+          {lastResult && <section className="last-result panel">
+            <h3>Last round result</h3>
+            <p>You selected box {lastResult.selected_box}: <strong>{({small:"Small win",medium:"Medium win",big:"Big win",loss:"Loss"})[lastResult.reward_type]}</strong></p>
+            <div className="grid-board result-board">{(lastResult.reward_layout || []).map((label, i) => <div key={i} className={`grid-cell result-cell ${i + 1 === lastResult.selected_box ? "result-selected" : ""} reward-${label}`}><span>{i + 1}</span><small>{label === "small" ? "Small" : label === "medium" ? "Medium" : label === "big" ? "Big" : "Loss"}</small></div>)}</div>
+            <p className="tiny">Selected box outcome is highlighted. Total payout: {money(lastResult.payout_amount)} coins · Net change: {Number(lastResult.net_change) > 0 ? "+" : ""}{money(lastResult.net_change)} coins.</p>
+          </section>}
         </section>
-        <section className="panel reward-panel"><div><Gift/><div><h3>Daily login reward</h3><p className="muted">100 virtual coins are added to your separate daily wallet once per UTC calendar day.</p></div></div><span className="tag">Auto-credited on login</span></section>
+        <section className="panel reward-panel"><div><Gift/><div><h3>Weekly daily rewards</h3><p className="muted">Earn 100 separate daily coins for each day you complete at least one 300-coin main-wallet bet. Rewards accumulate Monday–Sunday, up to 700 coins. Unspent daily coins expire when the next week is processed.</p></div></div><span className="tag">100 coins per qualifying day</span></section>
       </>}
 
       {tab==="history" && <>
         <section className="panel"><h2>Recent games</h2><DataTable rows={history} columns={[
-          ["Date",r=>new Date(r.created_at).toLocaleString()], ["Wallet",r=>r.wallet_type==="daily"?"Daily":"Main"], ["Selected",r=>r.selected_box], ["Winner",r=>r.winning_box], ["Bet",r=>money(r.stake)], ["Outcome",r=>r.won?"WIN":"LOSS"], ["Net change",r=>`${r.net_change>0?"+":""}${money(r.net_change)}`]
+          ["Date",r=>new Date(r.created_at).toLocaleString()], ["Wallet",r=>r.wallet_type==="daily"?"Daily":"Main"], ["Selected",r=>r.selected_box], ["Reward",r=>r.reward_type || (r.won?"Win":"Loss")], ["Payout",r=>r.payout_amount == null ? "—" : money(r.payout_amount)], ["Bet",r=>money(r.stake)], ["Net change",r=>`${r.net_change>0?"+":""}${money(r.net_change)}`]
         ]}/></section>
         <section className="panel"><h2>Coin transactions</h2><DataTable rows={transactions} columns={[["Date",r=>new Date(r.created_at).toLocaleString()],["Wallet",r=>r.wallet_type==="daily"?"Daily":"Main"],["Type",r=>r.kind],["Change",r=>`${r.amount>0?"+":""}${money(r.amount)}`],["Note",r=>r.note||"—"]]}/></section>
       </>}
@@ -243,11 +266,11 @@ function App() {
           </div><p className="tiny">A deduction cannot make a player's main balance negative.</p>
         </section>
         <section className="panel"><h2>Players</h2><div className="table-wrap"><table><thead><tr><th>Username</th><th>Main</th><th>Daily</th><th>Daily unlocked</th><th>Joined</th><th>Profile</th></tr></thead><tbody>
-          {users.map(u=><tr key={u.user_id}><td>{u.username}</td><td>{money(u.balance)}</td><td>{money(u.daily_balance)}</td><td>{u.daily_unlocked?"Yes":"No"}</td><td>{new Date(u.created_at).toLocaleDateString()}</td><td><button className="small-button" onClick={()=>loadSelectedPlayerBets(u.user_id)}><Search size={14}/> View bets</button></td></tr>)}
+          {users.map(u=><tr key={u.user_id}><td>{u.username}</td><td>{money(u.balance)}</td><td>{money(u.daily_balance)}</td><td>{Number(u.daily_balance) > 0 ? "Available" : "Empty"}</td><td>{new Date(u.created_at).toLocaleDateString()}</td><td><button className="small-button" onClick={()=>loadSelectedPlayerBets(u.user_id)}><Search size={14}/> View bets</button></td></tr>)}
         </tbody></table>{!users.length&&<p className="muted">No players found.</p>}</div></section>
-        {selectedPlayer && <section className="panel"><div className="panel-heading"><div><p className="eyebrow">PLAYER PROFILE</p><h2>{selectedPlayer.username}</h2></div><span className="tag">{selectedPlayer.daily_unlocked?"Daily unlocked":"Daily locked"}</span></div>
+        {selectedPlayer && <section className="panel"><div className="panel-heading"><div><p className="eyebrow">PLAYER PROFILE</p><h2>{selectedPlayer.username}</h2></div><span className="tag">{Number(selectedPlayer.daily_balance) > 0 ? "Daily available" : "Daily empty"}</span></div>
           <div className="wallet-grid"><div className="wallet-card main-wallet"><span>Main balance</span><strong>{money(selectedPlayer.balance)}</strong></div><div className="wallet-card daily-wallet"><span>Daily balance</span><strong>{money(selectedPlayer.daily_balance)}</strong></div></div>
-          <h3>Betting history ({selectedPlayerBets.length} latest)</h3><DataTable rows={selectedPlayerBets} columns={[["Date",r=>new Date(r.created_at).toLocaleString()],["Wallet",r=>r.wallet_type==="daily"?"Daily":"Main"],["Stake",r=>money(r.stake)],["Selected",r=>r.selected_box],["Winner",r=>r.winning_box],["Result",r=>r.won?"WIN":"LOSS"],["Net",r=>`${r.net_change>0?"+":""}${money(r.net_change)}`]]}/>
+          <h3>Betting history ({selectedPlayerBets.length} latest)</h3><DataTable rows={selectedPlayerBets} columns={[["Date",r=>new Date(r.created_at).toLocaleString()],["Wallet",r=>r.wallet_type==="daily"?"Daily":"Main"],["Stake",r=>money(r.stake)],["Selected",r=>r.selected_box],["Reward",r=>r.reward_type || (r.won?"Win":"Loss")],["Payout",r=>r.payout_amount == null ? "—" : money(r.payout_amount)],["Net",r=>`${r.net_change>0?"+":""}${money(r.net_change)}`]]}/>
         </section>}
         <section className="panel"><h2>Recent bets across all players</h2><DataTable rows={adminGames} columns={[["Date",r=>new Date(r.created_at).toLocaleString()],["Player UUID",r=>r.user_id],["Wallet",r=>r.wallet_type==="daily"?"Daily":"Main"],["Stake",r=>money(r.stake)],["Result",r=>r.won?"WIN":"LOSS"],["Net",r=>money(r.net_change)]]}/></section>
       </>}
